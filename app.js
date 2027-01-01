@@ -135,6 +135,8 @@
     prSort: 'recent',
     workoutsVisible: 25,
     sourceLabel: 'data.csv',
+    selectedBlock: '',
+    gymCostMonthly: 50,
   };
 
   const charts = {
@@ -164,6 +166,16 @@
     kpiVolumeSub: document.getElementById('kpi-volume-sub'),
     kpiDuration: document.getElementById('kpi-duration'),
     kpiDurationSub: document.getElementById('kpi-duration-sub'),
+    gymCostInput: document.getElementById('gym-cost-input'),
+    kpiCost: document.getElementById('kpi-cost'),
+    kpiCostSub: document.getElementById('kpi-cost-sub'),
+    blockSelect: document.getElementById('block-select'),
+    blockSummary: document.getElementById('block-summary'),
+    blockGrid: document.getElementById('block-grid'),
+    bodymapSub: document.getElementById('bodymap-sub'),
+    bodymapStats: document.getElementById('bodymap-stats'),
+    bodymapFront: document.getElementById('bodymap-front'),
+    bodymapBack: document.getElementById('bodymap-back'),
     heatmapYear: document.getElementById('heatmap-year'),
     heatmapSummary: document.getElementById('heatmap-summary'),
     heatmapGrid: document.getElementById('heatmap-grid'),
@@ -430,7 +442,8 @@
     }
     const anchor = new Date(state.latestDate.getFullYear(), state.latestDate.getMonth(), state.latestDate.getDate());
     const cutoff = new Date(anchor);
-    if (state.range === '3M') cutoff.setMonth(cutoff.getMonth() - 3);
+    if (state.range === '1M') cutoff.setMonth(cutoff.getMonth() - 1);
+    else if (state.range === '3M') cutoff.setMonth(cutoff.getMonth() - 3);
     else if (state.range === '6M') cutoff.setMonth(cutoff.getMonth() - 6);
     else if (state.range === '1Y') cutoff.setFullYear(cutoff.getFullYear() - 1);
     else if (state.range === '2Y') cutoff.setFullYear(cutoff.getFullYear() - 2);
@@ -469,6 +482,7 @@
 
     applyRangeFilter();
     populateExerciseSelect();
+    populateBlockSelect();
     renderAll();
   }
 
@@ -492,14 +506,14 @@
   }
 
   function populateExerciseSelect() {
-    const counts = getExerciseCounts(state.allWorkouts);
+    const counts = getExerciseCounts(state.filteredWorkouts);
     const q = state.exerciseSearch.trim().toLowerCase();
     const sorted = Array.from(counts.entries())
       .filter(([name]) => !q || name.toLowerCase().includes(q) || getMuscleGroup(name).toLowerCase().includes(q))
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 
     if (!sorted.length) {
-      els.exerciseSelect.innerHTML = '<option value="">No matches</option>';
+      els.exerciseSelect.innerHTML = '<option value="">No matches in range</option>';
       return;
     }
 
@@ -519,11 +533,188 @@
     }
   }
 
+  // Training Block grouping & tracker
+  function buildTrainingBlocks(workouts) {
+    // First pass: check suffix patterns for grouping like DB-A/DB-B or DAY 1/DAY 2
+    const uniqueNames = Array.from(new Set(workouts.map((w) => w.name)));
+    const suffixGroups = new Map();
+    const suffixRegex = /^(.+?)[\s-]+([ABCD1234])$/i;
+    for (const name of uniqueNames) {
+      if (name.includes('(') && name.endsWith(')')) continue;
+      const m = name.match(suffixRegex);
+      if (m) {
+        const prefix = m[1].trim();
+        if (!suffixGroups.has(prefix)) suffixGroups.set(prefix, new Set());
+        suffixGroups.get(prefix).add(name);
+      }
+    }
+
+    const blocks = new Map();
+    for (const w of workouts) {
+      let blockName = w.name;
+      let subName = w.name;
+      const paren = w.name.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+      if (paren) {
+        blockName = paren[1].trim();
+        subName = paren[2].trim();
+      } else {
+        const m = w.name.match(suffixRegex);
+        if (m) {
+          const prefix = m[1].trim();
+          if (suffixGroups.get(prefix) && suffixGroups.get(prefix).size >= 2) {
+            blockName = prefix;
+            subName = m[2].toUpperCase();
+          }
+        }
+      }
+
+      if (!blocks.has(blockName)) {
+        blocks.set(blockName, {
+          name: blockName,
+          workouts: [],
+          subOrder: [],
+          lastDate: w.isoDate,
+          firstDate: w.isoDate,
+        });
+      }
+      const b = blocks.get(blockName);
+      b.workouts.push({ workout: w, subName });
+      if (!b.subOrder.includes(subName)) b.subOrder.push(subName);
+      if (w.isoDate > b.lastDate) b.lastDate = w.isoDate;
+      if (w.isoDate < b.firstDate) b.firstDate = w.isoDate;
+    }
+
+    return Array.from(blocks.values()).sort((a, b) => b.lastDate.localeCompare(a.lastDate) || b.workouts.length - a.workouts.length);
+  }
+
+  function populateBlockSelect() {
+    const blocks = buildTrainingBlocks(state.allWorkouts);
+    if (!blocks.length) {
+      els.blockSelect.innerHTML = '<option value="">No blocks</option>';
+      return;
+    }
+    if (!state.selectedBlock || !blocks.some((b) => b.name === state.selectedBlock)) {
+      state.selectedBlock = blocks[0].name;
+    }
+    els.blockSelect.innerHTML = blocks
+      .map((b) => `<option value="${escapeHtml(b.name)}">${escapeHtml(b.name)} (${b.workouts.length} sessions)</option>`)
+      .join('');
+    els.blockSelect.value = state.selectedBlock;
+  }
+
+  function renderBlockTracker() {
+    const blocks = buildTrainingBlocks(state.allWorkouts);
+    const block = blocks.find((b) => b.name === state.selectedBlock);
+    if (!block) {
+      els.blockSummary.textContent = 'No training block data found.';
+      els.blockGrid.innerHTML = '';
+      return;
+    }
+
+    els.blockSummary.textContent = `${block.workouts.length} sessions · ${formatDisplayDate(block.firstDate)} – ${formatDisplayDate(block.lastDate)}`;
+
+    // Group exercises by sub-session (e.g. Workout A, B, C) sorted cleanly
+    const subOrderSorted = block.subOrder.slice().sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    const cardsHtml = [];
+
+    for (const subName of subOrderSorted) {
+      const subWorkouts = block.workouts
+        .filter((item) => item.subName === subName)
+        .map((item) => item.workout)
+        .sort((a, b) => a.date - b.date);
+
+      if (!subWorkouts.length) continue;
+
+      // Track last 2 sessions per exercise in this sub-workout
+      const exHistory = new Map();
+      const exOrder = [];
+      for (const w of subWorkouts) {
+        for (const exName of w.exercisesOrder) {
+          const workingSets = w.exerciseMap.get(exName).sets.filter((s) => !s.isWarmup);
+          if (!workingSets.length) continue;
+          if (!exHistory.has(exName)) {
+            exHistory.set(exName, []);
+            exOrder.push(exName);
+          }
+          exHistory.get(exName).push({ isoDate: w.isoDate, sets: workingSets });
+        }
+      }
+
+      const lastSubDate = subWorkouts[subWorkouts.length - 1].isoDate;
+      const rowsHtml = exOrder.map((exName) => {
+        const hist = exHistory.get(exName);
+        const latest = hist[hist.length - 1];
+        const prev = hist.length >= 2 ? hist[hist.length - 2] : null;
+
+        const setsSummary = latest.sets.map((s) => {
+          if (s.weight !== null && s.weight > 0 && s.reps !== null) {
+            return `${formatWeight(s.weight)} × ${s.reps}`;
+          }
+          if (s.reps !== null) return `BW × ${s.reps}`;
+          if (s.durationS !== null) return formatDuration(s.durationS);
+          return '—';
+        }).join(' · ');
+
+        let deltaHtml = '';
+        if (prev) {
+          const latestBestE1rm = Math.max(...latest.sets.map((s) => s.e1rm || 0));
+          const prevBestE1rm = Math.max(...prev.sets.map((s) => s.e1rm || 0));
+          if (latestBestE1rm > 0 && prevBestE1rm > 0) {
+            const diff = latestBestE1rm - prevBestE1rm;
+            if (Math.abs(diff) >= 0.5) {
+              const cls = diff > 0 ? 'delta-up' : 'delta-down';
+              const sign = diff > 0 ? '+' : '';
+              deltaHtml = `<span class="${cls}">${sign}${diff.toFixed(1)} kg e1RM</span>`;
+            }
+          }
+        }
+
+        return `
+          <button type="button" class="block-ex-row" data-exercise="${escapeHtml(exName)}">
+            <div class="block-ex-top">
+              <span class="block-ex-name">${escapeHtml(exName)}</span>
+              <span class="block-ex-date tabular">${escapeHtml(formatDisplayDate(latest.isoDate))}</span>
+            </div>
+            <div class="block-ex-sets">
+              <span>${escapeHtml(setsSummary)}</span>
+              ${deltaHtml}
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      cardsHtml.push(`
+        <div class="block-subcard">
+          <div class="block-subcard-head">
+            <span>${escapeHtml(subName)}</span>
+            <span>${subWorkouts.length}× · last ${escapeHtml(formatDisplayDate(lastSubDate))}</span>
+          </div>
+          <div class="block-ex-list">${rowsHtml}</div>
+        </div>
+      `);
+    }
+
+    els.blockGrid.innerHTML = cardsHtml.join('');
+    els.blockGrid.querySelectorAll('.block-ex-row').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ex = btn.dataset.exercise;
+        state.selectedExercise = ex;
+        state.exerciseSearch = '';
+        els.exerciseSearch.value = '';
+        populateExerciseSelect();
+        renderExerciseChart();
+        document.getElementById('exercise-chart').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    });
+  }
+
   // Rendering
   function renderAll() {
     renderKpis();
     renderHeatmap();
     renderExerciseChart();
+    renderBlockTracker();
+    renderBodyMap();
     renderMuscleCharts();
     renderTrendCharts();
     renderTables();
@@ -557,6 +748,31 @@
 
     els.kpiDuration.textContent = formatDuration(avgDur);
     els.kpiDurationSub.textContent = `${formatNumber(totalHours, 1)} total hours`;
+
+    renderCostKpi();
+  }
+
+  function renderCostKpi() {
+    const ws = state.filteredWorkouts;
+    const monthly = Math.max(0, Number(state.gymCostMonthly) || 0);
+    let months = 1;
+    if (state.range === '1M') months = 1;
+    else if (state.range === '3M') months = 3;
+    else if (state.range === '6M') months = 6;
+    else if (state.range === '1Y') months = 12;
+    else if (state.range === '2Y') months = 24;
+    else if (ws.length) {
+      const days = Math.max(1, Math.round((ws[ws.length - 1].date - ws[0].date) / 86400000) + 1);
+      months = Math.max(1, Math.round(days / 30.4375));
+    }
+
+    const totalCost = monthly * months;
+    const costPerWorkout = ws.length ? totalCost / ws.length : 0;
+
+    els.kpiCost.textContent = `£${formatNumber(totalCost, totalCost % 1 === 0 ? 0 : 2)}`;
+    els.kpiCostSub.textContent = ws.length
+      ? `£${costPerWorkout.toFixed(2)} / workout (${months} mo)`
+      : `${months} month${months === 1 ? '' : 's'}`;
   }
 
   // Consistency heatmap
@@ -859,6 +1075,69 @@
         },
       },
     });
+  }
+
+  // SVG Body Map
+  function renderBodyMap() {
+    const ws = state.filteredWorkouts;
+    const weeks = getSpanWeeks(ws);
+    const bodyMuscles = ['Back', 'Chest', 'Shoulders', 'Quads', 'Hamstrings', 'Glutes', 'Biceps', 'Triceps', 'Calves', 'Core', 'Forearms'];
+    const totals = new Map(bodyMuscles.map((m) => [m, 0]));
+
+    for (const w of ws) {
+      for (const s of w.sets) {
+        if (s.isWarmup || !totals.has(s.muscle)) continue;
+        totals.set(s.muscle, totals.get(s.muscle) + 1);
+      }
+    }
+
+    els.bodymapSub.textContent = `Average working sets per week across Front & Back (${weeks.toFixed(0)} wks)`;
+
+    function levelFor(avg) {
+      if (avg <= 0) return 0;
+      if (avg < 4) return 1;
+      if (avg < 8) return 2;
+      if (avg < 12) return 3;
+      return 4;
+    }
+
+    const allRegions = document.querySelectorAll('.bm-region');
+    allRegions.forEach((g) => {
+      const m = g.dataset.muscle;
+      const total = totals.get(m) || 0;
+      const avg = total / weeks;
+      const lvl = levelFor(avg);
+      g.classList.remove('bm-0', 'bm-1', 'bm-2', 'bm-3', 'bm-4');
+      g.classList.add(`bm-${lvl}`);
+
+      g.onpointerenter = (e) => {
+        els.heatmapTooltip.innerHTML = `<div class="tooltip-title">${escapeHtml(m)}</div><div class="tooltip-meta">${avg.toFixed(1)} sets / week · ${formatNumber(total)} total</div>`;
+        els.heatmapTooltip.hidden = false;
+        positionTooltip(e);
+      };
+      g.onpointermove = positionTooltip;
+      g.onpointerleave = () => {
+        els.heatmapTooltip.hidden = true;
+      };
+    });
+
+    const sortedStats = bodyMuscles
+      .map((m) => {
+        const total = totals.get(m) || 0;
+        const avg = total / weeks;
+        return { muscle: m, total, avg, lvl: levelFor(avg) };
+      })
+      .sort((a, b) => b.avg - a.avg || a.muscle.localeCompare(b.muscle));
+
+    els.bodymapStats.innerHTML = sortedStats.map((st) => `
+      <div class="bm-stat-item">
+        <span class="bm-stat-left">
+          <span class="bm-stat-dot swatch bm-${st.lvl}"></span>
+          <span>${escapeHtml(st.muscle)}</span>
+        </span>
+        <span class="bm-stat-val">${st.avg.toFixed(1)}/wk</span>
+      </div>
+    `).join('');
   }
 
   // Muscle group charts
@@ -1354,6 +1633,7 @@
         b.setAttribute('aria-pressed', String(active));
       });
       applyRangeFilter();
+      populateExerciseSelect();
       renderAll();
     });
 
@@ -1383,6 +1663,18 @@
     els.exerciseSelect.addEventListener('change', () => {
       state.selectedExercise = els.exerciseSelect.value;
       renderExerciseChart();
+    });
+
+    els.blockSelect.addEventListener('change', () => {
+      state.selectedBlock = els.blockSelect.value;
+      renderBlockTracker();
+    });
+
+    els.gymCostInput.addEventListener('input', () => {
+      const val = Math.max(0, Number(els.gymCostInput.value) || 0);
+      state.gymCostMonthly = val;
+      localStorage.setItem('strong-dashboard-gym-cost', String(val));
+      renderCostKpi();
     });
 
     els.tabWorkouts.addEventListener('click', () => switchTab('workouts'));
@@ -1448,6 +1740,12 @@
     els.panelWorkouts.hidden = !isWorkouts;
     els.panelPrs.hidden = isWorkouts;
     els.prSort.hidden = isWorkouts;
+  }
+
+  const savedCost = localStorage.getItem('strong-dashboard-gym-cost');
+  if (savedCost !== null && Number.isFinite(Number(savedCost))) {
+    state.gymCostMonthly = Math.max(0, Number(savedCost));
+    els.gymCostInput.value = String(state.gymCostMonthly);
   }
 
   initTheme();

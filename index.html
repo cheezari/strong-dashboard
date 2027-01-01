@@ -36,6 +36,7 @@
 
       <div class="topbar-actions">
         <nav class="segmented" aria-label="Time range" id="range-control">
+          <button type="button" data-range="1M">1M</button>
           <button type="button" data-range="3M">3M</button>
           <button type="button" data-range="6M">6M</button>
           <button type="button" data-range="1Y">1Y</button>
@@ -101,6 +102,18 @@
           <span class="kpi-label">Avg Duration</span>
           <strong id="kpi-duration" class="kpi-value tabular">—</strong>
           <span id="kpi-duration-sub" class="kpi-sub">—</span>
+        </article>
+        <article class="card kpi-card kpi-cost-card">
+          <div class="kpi-cost-head">
+            <span class="kpi-label">Gym Cost</span>
+            <label class="cost-input-wrap" title="Monthly gym membership cost">
+              <span class="cost-prefix">£</span>
+              <input id="gym-cost-input" type="number" min="0" step="1" value="50" inputmode="decimal" aria-label="Gym cost per month in pounds">
+              <span class="cost-suffix">/mo</span>
+            </label>
+          </div>
+          <strong id="kpi-cost" class="kpi-value tabular">—</strong>
+          <span id="kpi-cost-sub" class="kpi-sub">—</span>
         </article>
       </section>
 
@@ -182,7 +195,149 @@
         </div>
       </section>
 
+      <!-- Training Block Tracker -->
+      <section class="card">
+        <div class="card-header card-header-wrap">
+          <div>
+            <h2>Training Block Tracker</h2>
+            <p id="block-summary" class="card-sub">Last logged working sets for every exercise in the block</p>
+          </div>
+          <div class="card-controls">
+            <label for="block-select" class="visually-hidden">Select training block</label>
+            <select id="block-select" class="select select-wide"></select>
+          </div>
+        </div>
+        <div id="block-grid" class="block-grid"></div>
+      </section>
+
       <!-- Muscle Group Analytics -->
+      <section class="card">
+        <div class="card-header card-header-wrap">
+          <div>
+            <h2>Muscle Volume Body Map</h2>
+            <p id="bodymap-sub" class="card-sub">Average working sets per week across Front &amp; Back</p>
+          </div>
+          <div class="heatmap-legend" aria-label="Weekly sets legend">
+            <span>0</span>
+            <span class="swatch bm-0"></span>
+            <span class="swatch bm-1"></span>
+            <span class="swatch bm-2"></span>
+            <span class="swatch bm-3"></span>
+            <span class="swatch bm-4"></span>
+            <span>12+ sets/wk</span>
+          </div>
+        </div>
+        <div class="bodymap-wrap">
+          <figure class="bodymap-figure">
+            <svg id="bodymap-front" class="bodymap-svg" viewBox="0 0 200 340" role="img" aria-label="Front body muscle volume map">
+              <!-- Silhouette base -->
+              <g class="bm-silhouette">
+                <circle cx="100" cy="30" r="19"/>
+                <rect x="91" y="48" width="18" height="14" rx="4"/>
+                <path d="M62 66 Q100 58 138 66 L132 152 Q100 162 68 152 Z"/>
+                <!-- Hands / feet -->
+                <ellipse cx="32" cy="182" rx="7" ry="10"/>
+                <ellipse cx="168" cy="182" rx="7" ry="10"/>
+                <ellipse cx="77" cy="322" rx="11" ry="7"/>
+                <ellipse cx="123" cy="322" rx="11" ry="7"/>
+              </g>
+              <!-- Shoulders (Front Delts) -->
+              <g data-muscle="Shoulders" class="bm-region bm-0">
+                <path d="M52 66 C44 68 38 78 39 92 L58 92 L62 66 Z"/>
+                <path d="M148 66 C156 68 162 78 161 92 L142 92 L138 66 Z"/>
+              </g>
+              <!-- Chest -->
+              <g data-muscle="Chest" class="bm-region bm-0">
+                <path d="M62 68 Q80 65 98 70 L98 104 Q78 108 61 99 Z"/>
+                <path d="M138 68 Q120 65 102 70 L102 104 Q122 108 139 99 Z"/>
+              </g>
+              <!-- Biceps -->
+              <g data-muscle="Biceps" class="bm-region bm-0">
+                <path d="M39 95 L55 95 L52 134 L36 132 Z"/>
+                <path d="M161 95 L145 95 L148 134 L164 132 Z"/>
+              </g>
+              <!-- Forearms -->
+              <g data-muscle="Forearms" class="bm-region bm-0">
+                <path d="M36 136 L51 138 L42 174 L28 172 Z"/>
+                <path d="M164 136 L149 138 L158 174 L172 172 Z"/>
+              </g>
+              <!-- Core -->
+              <g data-muscle="Core" class="bm-region bm-0">
+                <rect x="75" y="108" width="23" height="19" rx="4"/>
+                <rect x="102" y="108" width="23" height="19" rx="4"/>
+                <rect x="77" y="130" width="21" height="18" rx="4"/>
+                <rect x="102" y="130" width="21" height="18" rx="4"/>
+                <rect x="80" y="151" width="40" height="14" rx="4"/>
+              </g>
+              <!-- Quads -->
+              <g data-muscle="Quads" class="bm-region bm-0">
+                <path d="M67 166 L96 168 L94 242 L68 238 Q62 204 67 166 Z"/>
+                <path d="M133 166 L104 168 L106 242 L132 238 Q138 204 133 166 Z"/>
+              </g>
+              <!-- Calves (front tibialis/lower leg) -->
+              <g data-muscle="Calves" class="bm-region bm-0">
+                <path d="M69 248 L92 248 L88 313 L71 313 Z"/>
+                <path d="M131 248 L108 248 L112 313 L129 313 Z"/>
+              </g>
+            </svg>
+            <figcaption>Front</figcaption>
+          </figure>
+
+          <div id="bodymap-stats" class="bodymap-stats"></div>
+
+          <figure class="bodymap-figure">
+            <svg id="bodymap-back" class="bodymap-svg" viewBox="0 0 200 340" role="img" aria-label="Back body muscle volume map">
+              <!-- Silhouette base -->
+              <g class="bm-silhouette">
+                <circle cx="100" cy="30" r="19"/>
+                <rect x="91" y="48" width="18" height="14" rx="4"/>
+                <path d="M62 66 Q100 58 138 66 L132 152 Q100 162 68 152 Z"/>
+                <ellipse cx="32" cy="182" rx="7" ry="10"/>
+                <ellipse cx="168" cy="182" rx="7" ry="10"/>
+                <ellipse cx="77" cy="322" rx="11" ry="7"/>
+                <ellipse cx="123" cy="322" rx="11" ry="7"/>
+              </g>
+              <!-- Shoulders (Rear Delts) -->
+              <g data-muscle="Shoulders" class="bm-region bm-0">
+                <path d="M52 66 C44 68 38 78 39 92 L58 92 L62 66 Z"/>
+                <path d="M148 66 C156 68 162 78 161 92 L142 92 L138 66 Z"/>
+              </g>
+              <!-- Back (Traps, Lats, Mid/Lower Back) -->
+              <g data-muscle="Back" class="bm-region bm-0">
+                <path d="M63 66 L100 58 L137 66 L132 104 L100 112 L68 104 Z"/>
+                <path d="M68 108 L100 115 L132 108 L127 148 L100 144 L73 148 Z"/>
+              </g>
+              <!-- Triceps -->
+              <g data-muscle="Triceps" class="bm-region bm-0">
+                <path d="M39 95 L55 95 L52 134 L36 132 Z"/>
+                <path d="M161 95 L145 95 L148 134 L164 132 Z"/>
+              </g>
+              <!-- Forearms -->
+              <g data-muscle="Forearms" class="bm-region bm-0">
+                <path d="M36 136 L51 138 L42 174 L28 172 Z"/>
+                <path d="M164 136 L149 138 L158 174 L172 172 Z"/>
+              </g>
+              <!-- Glutes -->
+              <g data-muscle="Glutes" class="bm-region bm-0">
+                <path d="M69 150 Q84 146 98 152 L98 184 Q80 190 66 178 Z"/>
+                <path d="M131 150 Q116 146 102 152 L102 184 Q120 190 134 178 Z"/>
+              </g>
+              <!-- Hamstrings -->
+              <g data-muscle="Hamstrings" class="bm-region bm-0">
+                <path d="M67 186 Q82 192 96 188 L94 242 L68 238 Z"/>
+                <path d="M133 186 Q118 192 104 188 L106 242 L132 238 Z"/>
+              </g>
+              <!-- Calves -->
+              <g data-muscle="Calves" class="bm-region bm-0">
+                <path d="M68 248 L93 248 Q95 276 88 313 L71 313 Q64 276 68 248 Z"/>
+                <path d="M132 248 L107 248 Q105 276 112 313 L129 313 Q136 276 132 248 Z"/>
+              </g>
+            </svg>
+            <figcaption>Back</figcaption>
+          </figure>
+        </div>
+      </section>
+
       <section class="two-col">
         <article class="card">
           <div class="card-header">
